@@ -19,6 +19,7 @@ A base fictícia (15 mil atendimentos) já vem carregada ao iniciar.
 ├── painel_modelo.py       # dashboard em layout de grade
 ├── iniciar_painel.py      # inicia o painel e exibe os links de acesso
 ├── requirements.txt       # dependências
+├── LICENSE                # licença MIT (acesso livre)
 └── README.md
 ```
 
@@ -71,4 +72,6 @@ A base é totalmente fictícia e gerada automaticamente. Nenhum dado real de pac
 
 ## Licença
 
-Defina a licença antes de publicar (por exemplo, MIT).
+Acesso livre. Produzido por **Fabiano Antunes Gomes (FAnttunnes)**.
+
+Este projeto está sob a licença MIT. Consulte o arquivo [LICENSE](LICENSE).
