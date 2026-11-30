@@ -28,11 +28,15 @@ CSS = f"""
 <style>
 /* barra de filtros fixa no topo */
 div[data-testid="stVerticalBlockBorderWrapper"]:has(#barra-filtros) {{
-    position: sticky; top: 0; z-index: 999;
+    position: sticky; top: 60px; z-index: 999;
     background: {CINZA_FUNDO};
     box-shadow: 0 4px 10px rgba(11,79,60,.10);
 }}
 #barra-filtros {{ display: none; }}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(#barra-filtros) div[data-testid="stVerticalBlock"] {{ gap: .25rem; }}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(#barra-filtros) div[data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; align-items: center; gap: 8px; }}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(#barra-filtros) div[data-testid="stHorizontalBlock"] > div {{ min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(#barra-filtros) div[data-testid="stHorizontalBlock"] > div:last-child {{ flex: 0 0 auto !important; }}
 
 /* filtros em pílulas */
 div[data-testid="stRadio"] > label p {{ font-weight:600; color:{VERDE_ESC}; font-size:.9rem; }}
@@ -57,7 +61,7 @@ div[data-testid="stRadio"] div[role="radiogroup"] > label > div:first-child {{ d
 .kpi-sub {{ font-size:.7rem; color:{TEXTO_SUAVE}; margin-top:2px; }}
 .kpi-delta {{ font-size:.75rem; font-weight:600; margin-top:4px; }}
 .chart-title {{ font-weight:600; color:{VERDE_ESC}; font-size:.95rem; margin:0 0 2px 0; }}
-.resumo-filtro {{ font-size:.85rem; color:{TEXTO}; line-height:1.4; }}
+.resumo-filtro {{ font-size:.8rem; color:{TEXTO}; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 </style>
 """
 
@@ -97,14 +101,17 @@ def titulo(texto: str):
 
 def grafico(fig, altura: int = 280):
     fig.update_layout(template="plotly_white", height=altura, margin=dict(l=8, r=8, t=8, b=8),
-                      paper_bgcolor="white", plot_bgcolor="white", font=dict(color=TEXTO, size=11),
+                      paper_bgcolor="white", plot_bgcolor="white", font=dict(color="#000000", size=11),
                       legend=dict(orientation="h", y=-0.25, title=None), legend_title_text="")
+    fig.update_xaxes(tickfont=dict(color="#000000", size=11))
+    fig.update_yaxes(tickfont=dict(color="#000000", size=11))
     return fig
 
 
 def donut(serie: pd.Series):
     fig = px.pie(names=serie.index, values=serie.values, hole=.62, color_discrete_sequence=PALETA)
-    fig.update_traces(textinfo="percent", textfont_size=11)
+    fig.update_traces(texttemplate="<b>%{percent}</b>", textposition="outside",
+                      textfont=dict(color="#000000", size=12))
     return grafico(fig, 240)
 
 
@@ -150,8 +157,8 @@ def render_dashboard(base: pd.DataFrame):
         f = f[f["especialidade"] == esp_op]
 
     esp_txt = "Todas as especialidades" if esp_op == "Todas" else esp_op
-    c_resumo.markdown(f'<div class="resumo-filtro"><b>{mes_op}</b> · {esp_txt}<br>'
-                      f'{fmt_int(len(f))} registros</div>', unsafe_allow_html=True)
+    c_resumo.markdown(f'<div class="resumo-filtro"><b>{mes_op}</b> · {esp_txt} · '
+                      f'{fmt_int(len(f))} reg.</div>', unsafe_allow_html=True)
 
     if f.empty:
         st.info("Nenhum registro para o filtro selecionado.")
@@ -193,8 +200,10 @@ def render_dashboard(base: pd.DataFrame):
         med = f.groupby("medico").agg(
             consultas=("status", lambda s: (s == "Compareceu").sum())).reset_index()
         fig = px.bar(med.sort_values("consultas"), x="consultas", y="medico", orientation="h",
-                     text="consultas", color_discrete_sequence=[VERDE_MED])
-        fig.update_yaxes(automargin=True, tickfont=dict(size=10))
+                     text="consultas", color_discrete_sequence=[VERDE_CLARO])
+        fig.update_yaxes(automargin=True, tickfont=dict(size=10, color="#000000"))
+        fig.update_traces(texttemplate="<b>%{text}</b>", textposition="inside",
+                          textfont=dict(color="#000000", size=12))
         st.plotly_chart(grafico(fig, 300), use_container_width=True, config=CFG)
 
     # ---- média diária
@@ -207,7 +216,8 @@ def render_dashboard(base: pd.DataFrame):
                                    line=dict(color=VERDE_MED, width=2),
                                    fillcolor="rgba(111,191,154,.30)", name="Atendimentos"))
         fig.add_hline(y=media, line_dash="dot", line_color=VERDE_ESC,
-                      annotation_text=f"Média: {media:.1f}".replace(".", ","))
+                      annotation_text=f"<b>Média: {media:.1f}</b>".replace(".", ","),
+                      annotation_font=dict(color="#000000", size=12))
         st.plotly_chart(grafico(fig, 260), use_container_width=True, config=CFG)
 
     # ---- especialidades ao longo do período
