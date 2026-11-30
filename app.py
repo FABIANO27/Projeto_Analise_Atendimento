@@ -1,42 +1,25 @@
 """
 Instituto Ubuntu · Painel de Atendimento
 Execute com:  streamlit run app.py
+
+Estrutura:
+- app.py        carga, padronização, relacionamento e abas
+- calculos.py   regras de média, dias úteis e dia específico
+- dashboard.py  interface do painel (computador e celular)
 """
 import io
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
-from painel_modelo import render_dashboard  # dashboard no layout de grade do modelo
+from dashboard import render_dashboard
 
 st.set_page_config(page_title="Instituto Ubuntu · Atendimento", page_icon="🏥", layout="wide")
 
-# ----------------------------------------------------------------- identidade visual
-AZUL_ESC, AZUL, AZUL_MED, AZUL_CLARO = "#0B4F3C", "#2E8B63", "#6FBF9A", "#B9D9C9"
-CINZA_FUNDO, CINZA_BORDA, TEXTO, TEXTO_SUAVE = "#F4F6F5", "#DDE3E0", "#1F2D2A", "#6B7A76"
-PALETA = [AZUL_ESC, AZUL, AZUL_MED, AZUL_CLARO, "#7A8A85", "#CFD8D4"]
-
-st.markdown(f"""
-<style>
-.stApp {{background:{CINZA_FUNDO};color:{TEXTO};}}
-.block-container {{padding-top:1.5rem;}}
-.card {{background:#fff;border:1px solid {CINZA_BORDA};border-radius:14px;padding:14px 18px;
-       box-shadow:0 1px 3px rgba(27,63,107,.06);margin-bottom:12px;}}
-.kpi-label {{font-size:.75rem;color:{TEXTO_SUAVE};text-transform:uppercase;letter-spacing:.05em;}}
-.kpi-valor {{font-size:1.7rem;font-weight:600;color:{AZUL_ESC};line-height:1.2;}}
-.kpi-sub {{font-size:.75rem;color:#8A97A8;}}
-.cabecalho {{background:linear-gradient(90deg,{AZUL_ESC},{AZUL});color:#fff;
-            border-radius:12px;padding:10px 14px;margin-bottom:8px;}}
-.cabecalho h2 {{color:#fff;margin:0;font-size:1.25rem;}}
-h1,h2,h3 {{color:{AZUL_ESC};}}
-</style>""", unsafe_allow_html=True)
-
 # ----------------------------------------------------------------- parâmetros
 NAO_MAPEADO = "(não mapeado)"
-CAP_DIARIA = 8  # horários de consulta por médico por dia útil
-HOJE = pd.Timestamp("2026-11-28")  # data de referência dos dados
+HOJE = pd.Timestamp("2026-11-30")  # data de referência dos dados
 
 # Estrutura padronizada (base para o dashboard): campo -> rótulo para o usuário
 CAMPOS = {
@@ -177,42 +160,9 @@ def fmt_int(v) -> str:
     return f"{int(v):,}".replace(",", ".")
 
 
-def pct(x) -> str:
-    return "—" if pd.isna(x) else f"{x * 100:.1f}%".replace(".", ",")
-
-
 def kpi(coluna, rotulo: str, valor: str, sub: str = ""):
-    coluna.markdown(
-        f'<div class="card"><div class="kpi-label">{rotulo}</div>'
-        f'<div class="kpi-valor">{valor}</div><div class="kpi-sub">{sub}</div></div>',
-        unsafe_allow_html=True)
-
-
-def estilo(fig, altura: int = 330):
-    fig.update_layout(template="plotly_white", height=altura, margin=dict(l=10, r=10, t=50, b=10),
-                      paper_bgcolor="white", plot_bgcolor="white", font_color=TEXTO,
-                      title_font_color=AZUL_ESC, legend_title_text="")
-    return fig
-
-
-def caixa(coluna):
-    return coluna.container(border=True)
-
-
-def resumo(df: pd.DataFrame, chaves: list) -> pd.DataFrame:
-    t = df.groupby(chaves).agg(
-        agendados=("status", "size"),
-        comparecimentos=("status", lambda s: (s == "Compareceu").sum()),
-        faltas=("status", lambda s: (s == "Faltou").sum()),
-        cancelamentos=("status", lambda s: (s == "Cancelado").sum()),
-        agendamento_medio_dias=("dias_agendamento", "mean"),
-        espera_media_dias=("dias_espera", "mean"),
-        duracao_media_min=("duracao_min", "mean"),
-    ).reset_index()
-    t["comparecimento_%"] = t.comparecimentos / t.agendados * 100
-    # absenteísmo = faltas / (agendados - cancelados)
-    t["absenteismo_%"] = t.faltas / (t.agendados - t.cancelamentos).clip(lower=1) * 100
-    return t.round(1)
+    """Cartão de indicador com st.metric, sem HTML."""
+    coluna.metric(rotulo, valor, sub or None, delta_color="off")
 
 
 # ----------------------------------------------------------------- abas
@@ -224,11 +174,12 @@ def aba_inicio():
         "Para usar dados reais, envie seus arquivos na aba **Carga**, relacione as colunas em "
         "**Relacionamento**, padronize em **Padronizador** e acompanhe os indicadores em **Dashboard**."
     )
-    c = st.columns(3)
+    c = st.columns(2)
     kpi(c[0], "Registros na base fictícia", fmt_int(len(base_ficticia)), "15 meses de atendimentos")
     kpi(c[1], "Médicos", str(base_ficticia["medico"].nunique()),
         f"{base_ficticia['especialidade'].nunique()} especialidades")
-    kpi(c[2], "Base ativa no painel", st.session_state.fonte,
+    c = st.columns(2)
+    kpi(c[0], "Base ativa no painel", st.session_state.fonte,
         f"{fmt_int(len(st.session_state.base))} registros padronizados")
     st.download_button("Baixar base fictícia (CSV)",
                        base_ficticia.to_csv(index=False).encode("utf-8-sig"),
@@ -295,106 +246,9 @@ def aba_padronizador():
                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-def dashboard(base: pd.DataFrame):
-    st.subheader("Painel de atendimento")
-    if base.empty:
-        st.warning("A base padronizada está vazia.")
-        return
-
-    with st.sidebar:
-        st.markdown("### Filtros")
-        dmin, dmax = base["data_consulta"].min().date(), base["data_consulta"].max().date()
-        periodo = st.date_input("Período (data da consulta)", (dmin, dmax), min_value=dmin, max_value=dmax)
-        esp = st.multiselect("Especialidade", sorted(base["especialidade"].dropna().unique()))
-        med = st.multiselect("Médico", sorted(base["medico"].dropna().unique()))
-        canal = st.multiselect("Canal de agendamento", sorted(base["canal_agendamento"].dropna().unique()))
-
-    ini, fim = periodo if isinstance(periodo, (tuple, list)) and len(periodo) == 2 else (dmin, dmax)
-    f = base[base["data_consulta"].dt.date.between(ini, fim)]
-    if esp:
-        f = f[f["especialidade"].isin(esp)]
-    if med:
-        f = f[f["medico"].isin(med)]
-    if canal:
-        f = f[f["canal_agendamento"].isin(canal)]
-    if f.empty:
-        st.info("Nenhum registro para os filtros selecionados.")
-        return
-
-    # ---- indicadores de produção
-    total = len(f)
-    cancel = int((f["status"] == "Cancelado").sum())
-    comp = int((f["status"] == "Compareceu").sum())
-    faltas = int((f["status"] == "Faltou").sum())
-    validos = max(total - cancel, 1)
-    dias_uteis = len(pd.bdate_range(ini, fim)) or 1
-    capacidade = max(f["medico"].nunique() * dias_uteis * CAP_DIARIA, 1)
-
-    k = st.columns(4)
-    kpi(k[0], "Atendimentos agendados", fmt_int(total), f"{fmt_int(cancel)} cancelados")
-    kpi(k[1], "Comparecimento", pct(comp / total), f"{fmt_int(comp)} consultas realizadas")
-    kpi(k[2], "Absenteísmo", pct(faltas / validos), "faltas ÷ (agendados − cancelados)")
-    kpi(k[3], "Taxa de ocupação", pct(validos / capacidade),
-        f"{dias_uteis} dias úteis · {CAP_DIARIA} horários/médico/dia")
-
-    k = st.columns(4)
-    kpi(k[0], "Tempo médio de agendamento", f"{f['dias_agendamento'].mean():.1f} dias".replace(".", ","),
-        "solicitação → agendamento")
-    kpi(k[1], "Tempo médio de espera", f"{f['dias_espera'].mean():.1f} dias".replace(".", ","),
-        "agendamento → consulta")
-    kpi(k[2], "Duração média da consulta", f"{f['duracao_min'].mean():.0f} min",
-        "consultas realizadas")
-    kpi(k[3], "Cancelamentos", pct(cancel / total), f"{fmt_int(cancel)} registros")
-
-    # ---- gráficos
-    c1, c2 = st.columns([2, 1])
-    mensal = f.groupby("mes").agg(
-        agendados=("id_atendimento", "count"),
-        comparecimentos=("status", lambda s: (s == "Compareceu").sum())).reset_index()
-    with caixa(c1):
-        fig = px.bar(mensal, x="mes", y=["agendados", "comparecimentos"], barmode="group",
-                     color_discrete_sequence=[AZUL_CLARO, AZUL_ESC], title="Produção mensal")
-        st.plotly_chart(estilo(fig), use_container_width=True)
-    with caixa(c2):
-        sc = f["status"].value_counts()
-        fig = px.pie(names=sc.index, values=sc.values, hole=.55,
-                     title="Distribuição por status", color_discrete_sequence=PALETA)
-        st.plotly_chart(estilo(fig), use_container_width=True)
-
-    c3, c4 = st.columns(2)
-    cn = f["canal_agendamento"].value_counts(ascending=True)
-    with caixa(c3):
-        fig = px.bar(x=cn.values, y=cn.index, orientation="h",
-                     title="Canal de agendamento", color_discrete_sequence=[AZUL])
-        st.plotly_chart(estilo(fig), use_container_width=True)
-    esp_t = resumo(f, ["especialidade"]).sort_values("absenteismo_%")
-    with caixa(c4):
-        fig = px.bar(esp_t, x="absenteismo_%", y="especialidade", orientation="h",
-                     title="Absenteísmo por especialidade (%)", color_discrete_sequence=[AZUL_MED])
-        st.plotly_chart(estilo(fig), use_container_width=True)
-
-    c5, c6 = st.columns(2)
-    with caixa(c5):
-        fig = px.histogram(f, x="dias_espera", nbins=30,
-                           title="Tempo de espera até a consulta (dias)", color_discrete_sequence=[AZUL])
-        st.plotly_chart(estilo(fig), use_container_width=True)
-    with caixa(c6):
-        comp_mes = f.groupby("mes")["status"].apply(lambda s: (s == "Compareceu").mean() * 100).reset_index(name="%")
-        fig = px.line(comp_mes, x="mes", y="%", markers=True,
-                      title="Comparecimento mensal (%)", color_discrete_sequence=[AZUL])
-        st.plotly_chart(estilo(fig), use_container_width=True)
-
-    # ---- ranking
-    st.markdown("#### Desempenho por médico")
-    rk = resumo(f, ["medico", "especialidade"]).sort_values("agendados", ascending=False)
-    st.dataframe(rk, use_container_width=True, hide_index=True)
-
-
 # ----------------------------------------------------------------- layout principal
-st.markdown(
-    '<div class="cabecalho"><h2>Instituto Ubuntu</h2>'
-    '<div>Painel de atendimento · agendamentos, consultas e produção</div></div>',
-    unsafe_allow_html=True)
+st.title("Instituto Ubuntu")
+st.caption("Painel de atendimento · agendamentos, consultas e produção")
 
 t_ini, t_dash, t_carga, t_pad, t_rel = st.tabs(
     ["🏠 Início", "📊 Dashboard", "📥 Carga", "🧩 Padronizador", "🔗 Relacionamento"])
