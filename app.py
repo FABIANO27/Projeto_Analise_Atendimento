@@ -36,6 +36,7 @@ h1,h2,h3 {{color:{AZUL_ESC};}}
 # ----------------------------------------------------------------- parâmetros
 NAO_MAPEADO = "(não mapeado)"
 CAP_DIARIA = 8  # horários de consulta por médico por dia útil
+HOJE = pd.Timestamp("2026-11-28")  # data de referência dos dados
 
 # Estrutura padronizada (base para o dashboard): campo -> rótulo para o usuário
 CAMPOS = {
@@ -49,7 +50,8 @@ CAMPOS = {
     "canal_agendamento": "Canal de agendamento",
     "duracao_min": "Duração da consulta (min)",
 }
-STATUS_PADRAO = {"compar": "Compareceu", "falt": "Faltou", "cancel": "Cancelado", "remarc": "Remarcado"}
+STATUS_PADRAO = {"compar": "Compareceu", "falt": "Faltou", "cancel": "Cancelado",
+                 "remarc": "Remarcado", "agend": "Agendado"}
 
 # (médico fictício, especialidade, duração média em minutos)
 MEDICOS = [
@@ -81,7 +83,9 @@ def gerar_base_ficticia(n: int = 15000, seed: int = 2026) -> pd.DataFrame:
     dow = consulta.dt.dayofweek
     consulta = consulta + pd.to_timedelta(np.where(dow >= 5, 7 - dow, 0), unit="D")  # empurra fds para segunda
 
-    status = rng.choice(["Compareceu", "Faltou", "Cancelado", "Remarcado"], n, p=[.72, .13, .08, .07])
+    status = rng.choice(["Compareceu", "Faltou", "Cancelado", "Remarcado"], n,
+                        p=[.72, .13, .08, .07]).astype(object)
+    status[(consulta > HOJE).to_numpy()] = "Agendado"  # consultas após a data de referência
     canal = rng.choice(CANAIS, n, p=[.28, .18, .27, .17, .10])
     duracao = np.clip(np.round(rng.normal(dur_base, 6)), 10, 60).astype(float)
     duracao[status != "Compareceu"] = np.nan

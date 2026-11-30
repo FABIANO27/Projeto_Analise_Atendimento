@@ -30,11 +30,15 @@ def card(rotulo, valor, sub="", delta=None, unidade="%", inverter=False):
     """Card KPI. Variação verde quando é 'bom'; inverter=True para indicadores em que menor é melhor."""
     extra = ""
     if delta is not None and pd.notna(delta):
-        bom = (delta >= 0) != inverter
-        cor = VERDE if bom else VERMELHO
-        seta = "▲" if delta >= 0 else "▼"
-        extra = (f'<div style="color:{cor};font-weight:600;margin-top:4px">'
-                 f'{seta} {abs(delta):.1f}{unidade} vs. base total</div>')
+        if abs(delta) < 0.05:
+            extra = ('<div style="color:#6B7A8C;font-weight:600;margin-top:4px">'
+                     '● sem variação vs. base total</div>')
+        else:
+            bom = (delta >= 0) != inverter
+            cor = VERDE if bom else VERMELHO
+            seta = "▲" if delta >= 0 else "▼"
+            extra = (f'<div style="color:{cor};font-weight:600;margin-top:4px">'
+                     f'{seta} {abs(delta):.1f}{unidade} vs. base total</div>')
     return (f'<div class="card"><div class="kpi-label">{rotulo}</div>'
             f'<div class="kpi-valor">{valor}</div>{extra}<div class="kpi-sub">{sub}</div></div>')
 
@@ -53,11 +57,12 @@ def indicadores(df: pd.DataFrame) -> dict:
     cancel = int((df["status"] == "Cancelado").sum())
     comp = int((df["status"] == "Compareceu").sum())
     faltas = int((df["status"] == "Faltou").sum())
+    realizados = max(comp + faltas, 1)
     validos = max(total - cancel, 1)
     dias = max(len(pd.bdate_range(df["data_consulta"].min(), df["data_consulta"].max())), 1)
     cap = max(df["medico"].nunique() * dias * CAP_DIARIA, 1)
     return dict(total=total, cancel=cancel, comp=comp,
-                comp_pct=comp / max(total, 1), abs_pct=faltas / validos,
+                comp_pct=comp / realizados, abs_pct=faltas / realizados,
                 ocup=validos / cap, espera=df["dias_espera"].mean(),
                 agend=df["dias_agendamento"].mean(), duracao=df["duracao_min"].mean())
 
@@ -106,13 +111,17 @@ def render_dashboard(base: pd.DataFrame):
     d_abs = (ind["abs_pct"] - ref["abs_pct"]) * 100
     d_ocup = (ind["ocup"] - ref["ocup"]) * 100
     d_espera = (ind["espera"] - ref["espera"]) / ref["espera"] * 100
+    # sem filtro, o indicador é a própria base: não há o que comparar
+    if mes_op == "Ano todo" and esp_op == "Todas":
+        d_comp = d_abs = d_ocup = d_espera = None
 
     with r1[1], st.container(border=True):
         med = (f.groupby("medico")["status"].apply(lambda s: (s == "Compareceu").sum())
                .reset_index(name="consultas").sort_values("consultas"))
         fig = px.bar(med, x="consultas", y="medico", orientation="h", text="consultas",
                      color_discrete_sequence=[AZUL])
-        st.plotly_chart(caixa_fig(fig, "Top médicos por consultas realizadas", 260),
+        fig.update_yaxes(automargin=True, tickfont=dict(size=11))
+        st.plotly_chart(caixa_fig(fig, "Top médicos por consultas realizadas", 320),
                         use_container_width=True)
 
     # linha 2: média diária | comparecimento e absenteísmo | espera e ocupação
@@ -194,7 +203,11 @@ def render_dashboard(base: pd.DataFrame):
         espera_media_dias=("dias_espera", "mean"),
         duracao_media_min=("duracao_min", "mean"),
     ).reset_index()
-    rk["comparecimento_%"] = (rk["comparecimentos"] / rk["agendados"] * 100).round(1)
-    rk["absenteismo_%"] = (rk["faltas"] / (rk["agendados"] - rk["cancelamentos"]).clip(lower=1) * 100).round(1)
-    st.dataframe(rk.sort_values("agendados", ascending=False).round(1),
-                 use_container_width=True, hide_index=True)
+    realizados = (rk["comparecimentos"] + rk["faltas"]).clip(lower=1)
+    rk["comparecimento_%"] = (rk["comparecimentos"] / realizados * 100).round(1)
+    rk["absenteismo_%"] = (rk["faltas"] / realizados * 100).round(1)
+    rk = rk.sort_values("agendados", ascending=False).round(1)
+    compacta = ["medico", "agendados", "comparecimento_%", "absenteismo_%"]
+    st.dataframe(rk[compacta], use_container_width=True, hide_index=True)
+    with st.expander("Ver todas as colunas"):
+        st.dataframe(rk, use_container_width=True, hide_index=True)
