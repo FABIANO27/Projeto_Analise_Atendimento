@@ -1,6 +1,6 @@
 """
 Dashboard do Instituto Ubuntu no layout de grade do painel de referência
-(cabeçalho, ranking em barras, filtros em rádio, áreas com média, KPIs com variação),
+(filtros no topo, cabeçalho, ranking em barras, áreas com média, KPIs com variação),
 em tema claro com tons de azul e cinza.
 Uso no app.py:  from painel_modelo import render_dashboard
 """
@@ -15,6 +15,23 @@ VERDE, VERMELHO = "#2E8B6E", "#B5524B"
 PALETA = ["#1B3F6B", "#2F6FB5", "#5B8DB8", "#9EC5EC", "#7A8797", "#B9CFE6", "#4C7FA8", "#CBD3DD"]
 MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
 CAP_DIARIA = 8  # mesmo parâmetro usado no app.py
+
+# Filtros em pílulas: a opção escolhida fica preenchida, as demais ficam em branco com borda azul.
+FILTROS_CSS = f"""
+<style>
+div[data-testid="stRadio"] > label p {{font-weight:600;color:{AZUL_ESC};font-size:.95rem;}}
+div[data-testid="stRadio"] div[role="radiogroup"] {{flex-wrap:wrap;gap:8px;}}
+div[data-testid="stRadio"] div[role="radiogroup"] > label {{
+    background:#FFFFFF;border:1px solid {AZUL_MED};border-radius:999px;
+    padding:6px 14px;margin:0;cursor:pointer;}}
+div[data-testid="stRadio"] div[role="radiogroup"] > label p {{color:{TEXTO};font-weight:500;}}
+div[data-testid="stRadio"] div[role="radiogroup"] > label:has(input:checked) {{
+    background:{AZUL_ESC};border-color:{AZUL_ESC};}}
+div[data-testid="stRadio"] div[role="radiogroup"] > label:has(input:checked) p {{
+    color:#FFFFFF;font-weight:700;}}
+div[data-testid="stRadio"] div[role="radiogroup"] > label > div:first-child {{display:none;}}
+</style>
+"""
 
 
 # ----------------------------------------------------------------- utilitários
@@ -57,7 +74,7 @@ def indicadores(df: pd.DataFrame) -> dict:
     cancel = int((df["status"] == "Cancelado").sum())
     comp = int((df["status"] == "Compareceu").sum())
     faltas = int((df["status"] == "Faltou").sum())
-    realizados = max(comp + faltas, 1)
+    realizados = max(comp + faltas, 1)          # comparecimentos + faltas
     validos = max(total - cancel, 1)
     dias = max(len(pd.bdate_range(df["data_consulta"].min(), df["data_consulta"].max())), 1)
     cap = max(df["medico"].nunique() * dias * CAP_DIARIA, 1)
@@ -76,30 +93,19 @@ def render_dashboard(base: pd.DataFrame):
     meses_disp = sorted(base["data_consulta"].dt.month.unique())
     especs = sorted(base["especialidade"].dropna().unique())
 
-    # linha 1: cabeçalho | ranking de médicos | filtros
-    r1 = st.columns([1, 2.2, 1.4])
-    with r1[2]:
-        with st.container(border=True):
-            mes_op = st.radio("Escolha o mês", ["Ano todo"] + [MESES[m - 1] for m in meses_disp],
-                              horizontal=True, key="dash_mes")
-            esp_op = st.radio("Escolha a especialidade", ["Todas"] + list(especs),
-                              horizontal=True, key="dash_esp")
+    # filtros no topo, em largura total
+    st.markdown(FILTROS_CSS, unsafe_allow_html=True)
+    with st.container(border=True):
+        mes_op = st.radio("Escolha o mês", ["Ano todo"] + [MESES[m - 1] for m in meses_disp],
+                          horizontal=True, key="dash_mes")
+        esp_op = st.radio("Escolha a especialidade", ["Todas"] + list(especs),
+                          horizontal=True, key="dash_esp")
 
     f = base
     if mes_op != "Ano todo":
         f = f[f["data_consulta"].dt.month == MESES.index(mes_op) + 1]
     if esp_op != "Todas":
         f = f[f["especialidade"] == esp_op]
-
-    with r1[0]:
-        st.markdown(
-            f'<div class="card" style="min-height:230px;background:linear-gradient(160deg,{AZUL_ESC},{AZUL});'
-            f'color:#fff;border:none">'
-            f'<div style="font-size:.8rem;opacity:.85;letter-spacing:.06em">INSTITUTO UBUNTU</div>'
-            f'<div style="font-size:1.5rem;font-weight:600;margin-top:6px">Painel de Atendimento</div>'
-            f'<div style="font-size:.85rem;opacity:.85;margin-top:12px">'
-            f'{fmt_int(len(f))} registros no filtro atual</div></div>',
-            unsafe_allow_html=True)
 
     if f.empty:
         st.info("Nenhum registro para o filtro selecionado.")
@@ -115,6 +121,17 @@ def render_dashboard(base: pd.DataFrame):
     if mes_op == "Ano todo" and esp_op == "Todas":
         d_comp = d_abs = d_ocup = d_espera = None
 
+    # linha 1: cabeçalho | ranking de médicos
+    r1 = st.columns([1, 2.2])
+    with r1[0]:
+        st.markdown(
+            f'<div class="card" style="background:linear-gradient(160deg,{AZUL_ESC},{AZUL});'
+            f'color:#fff;border:none">'
+            f'<div style="font-size:.8rem;opacity:.85;letter-spacing:.06em">INSTITUTO UBUNTU</div>'
+            f'<div style="font-size:1.5rem;font-weight:600;margin-top:6px">Painel de Atendimento</div>'
+            f'<div style="font-size:.85rem;opacity:.85;margin-top:12px">'
+            f'{fmt_int(len(f))} registros no filtro atual</div></div>',
+            unsafe_allow_html=True)
     with r1[1], st.container(border=True):
         med = (f.groupby("medico")["status"].apply(lambda s: (s == "Compareceu").sum())
                .reset_index(name="consultas").sort_values("consultas"))
@@ -140,7 +157,7 @@ def render_dashboard(base: pd.DataFrame):
         st.markdown(card("Comparecimento", pct(ind["comp_pct"]),
                          f"{fmt_int(ind['comp'])} consultas realizadas", d_comp, " p.p."),
                     unsafe_allow_html=True)
-        st.markdown(card("Absenteísmo", pct(ind["abs_pct"]), "faltas ÷ (agendados − cancelados)",
+        st.markdown(card("Absenteísmo", pct(ind["abs_pct"]), "faltas ÷ (comparecimentos + faltas)",
                          d_abs, " p.p.", inverter=True), unsafe_allow_html=True)
     with r2[2]:
         st.markdown(card("Tempo médio de espera", f"{ind['espera']:.1f} dias".replace(".", ","),
@@ -204,8 +221,8 @@ def render_dashboard(base: pd.DataFrame):
         duracao_media_min=("duracao_min", "mean"),
     ).reset_index()
     realizados = (rk["comparecimentos"] + rk["faltas"]).clip(lower=1)
-    rk["comparecimento_%"] = (rk["comparecimentos"] / realizados * 100).round(1)
-    rk["absenteismo_%"] = (rk["faltas"] / realizados * 100).round(1)
+    rk["comparecimento_%"] = rk["comparecimentos"] / realizados * 100
+    rk["absenteismo_%"] = rk["faltas"] / realizados * 100
     rk = rk.sort_values("agendados", ascending=False).round(1)
     compacta = ["medico", "agendados", "comparecimento_%", "absenteismo_%"]
     st.dataframe(rk[compacta], use_container_width=True, hide_index=True)
