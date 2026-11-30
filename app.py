@@ -14,9 +14,9 @@ from painel_modelo import render_dashboard  # dashboard no layout de grade do mo
 st.set_page_config(page_title="Instituto Ubuntu · Atendimento", page_icon="🏥", layout="wide")
 
 # ----------------------------------------------------------------- identidade visual
-AZUL_ESC, AZUL, AZUL_MED, AZUL_CLARO = "#1B3F6B", "#2F6FB5", "#5B8DB8", "#9EC5EC"
-CINZA_FUNDO, CINZA_BORDA, TEXTO, TEXTO_SUAVE = "#F3F5F8", "#D9DEE6", "#2B3A4A", "#6B7A8C"
-PALETA = [AZUL, AZUL_CLARO, AZUL_MED, "#B9CFE6", "#7A8797", "#CBD3DD"]
+AZUL_ESC, AZUL, AZUL_MED, AZUL_CLARO = "#0B4F3C", "#2E8B63", "#6FBF9A", "#B9D9C9"
+CINZA_FUNDO, CINZA_BORDA, TEXTO, TEXTO_SUAVE = "#F4F6F5", "#DDE3E0", "#1F2D2A", "#6B7A76"
+PALETA = [AZUL_ESC, AZUL, AZUL_MED, AZUL_CLARO, "#7A8A85", "#CFD8D4"]
 
 st.markdown(f"""
 <style>
@@ -28,8 +28,8 @@ st.markdown(f"""
 .kpi-valor {{font-size:1.7rem;font-weight:600;color:{AZUL_ESC};line-height:1.2;}}
 .kpi-sub {{font-size:.75rem;color:#8A97A8;}}
 .cabecalho {{background:linear-gradient(90deg,{AZUL_ESC},{AZUL});color:#fff;
-            border-radius:14px;padding:18px 22px;margin-bottom:14px;}}
-.cabecalho h2 {{color:#fff;margin:0;}}
+            border-radius:12px;padding:10px 14px;margin-bottom:8px;}}
+.cabecalho h2 {{color:#fff;margin:0;font-size:1.25rem;}}
 h1,h2,h3 {{color:{AZUL_ESC};}}
 </style>""", unsafe_allow_html=True)
 
