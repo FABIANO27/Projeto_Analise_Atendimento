@@ -9,6 +9,7 @@ import pandas as pd
 # Corpus Christi (04/06) é ponto facultativo e Carnaval não é descontado.
 # Ajuste conforme o funcionamento da clínica.
 FERIADOS_2026 = pd.DatetimeIndex(pd.to_datetime([
+    "2025-12-25",  # Natal (quinta), dentro do período da base
     "2026-01-01", "2026-04-03", "2026-04-21", "2026-05-01",
     "2026-09-07", "2026-10-12", "2026-11-02", "2026-11-20",
 ]))

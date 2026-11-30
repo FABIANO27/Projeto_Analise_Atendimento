@@ -1,17 +1,19 @@
 """
-Dashboard do Instituto Ubuntu em Python puro (Streamlit + Plotly + pandas).
+Dashboard do Instituto Ubuntu (Streamlit + Plotly + pandas).
 
 Pensado para celular:
-- filtros em painel recolhível no topo (sem CSS, sem JavaScript)
-- métricas em duas colunas (no celular, as colunas empilham automaticamente)
+- filtros em painel recolhível no topo, dentro de um bloco fixo ao rolar (ver estilo.py)
+- indicadores em pares, que empilham automaticamente no celular
 - gráficos com altura fixa, legenda abaixo e sem barra de ferramentas
+
+Regra das médias: o denominador conta só dias úteis até a data de referência (hoje).
+Datas futuras da base (agendamentos) não entram no cálculo.
 
 Modos:
 - Período: média por dia útil, média por dia do mês, produção e desempenho
 - Dia específico: total do dia, status e produção por médico
 
 Uso no app.py:  from dashboard import render_dashboard
-Requer calculos.py no mesmo diretório.
 """
 import pandas as pd
 import plotly.express as px
@@ -25,6 +27,7 @@ PALETA = [VERDE_ESC, VERDE_MED, VERDE_CLARO, "#50C878", "#7A8A85", "#B9D9C9", "#
 CAP_DIARIA = 8                    # horários de consulta por médico por dia útil
 CFG = {"displayModeBar": False}   # sem barra de ferramentas do Plotly
 MODO_PERIODO, MODO_DIA = "Período", "Dia específico"
+HOJE_PADRAO = pd.Timestamp("2026-11-30")
 
 
 # ----------------------------------------------------------------- formatação pt-BR
@@ -113,18 +116,19 @@ def aplicar(base: pd.DataFrame, ini, fim, esp, med, canal) -> pd.DataFrame:
 
 
 # ----------------------------------------------------------------- indicadores
-def indicadores(f: pd.DataFrame, ini, fim) -> dict:
+def indicadores(f: pd.DataFrame, ini, fim_util) -> dict:
+    """fim_util: última data já transcorrida, usada nos dias úteis do denominador."""
     total = len(f)
     cont = f["status"].value_counts()
     comp = int(cont.get("Compareceu", 0))
     faltas = int(cont.get("Faltou", 0))
     cancel = int(cont.get("Cancelado", 0))
-    validos = max(total - cancel, 1)                          # agendados − cancelados
-    capacidade = max(f["medico"].nunique() * len(dias_uteis(ini, fim)) * CAP_DIARIA, 1)
+    validos = max(total - cancel, 1)                                  # agendados − cancelados
+    capacidade = max(f["medico"].nunique() * len(dias_uteis(ini, fim_util)) * CAP_DIARIA, 1)
     return {
         "total": total, "comp": comp, "faltas": faltas, "cancel": cancel,
-        "comparecimento": comp / max(comp + faltas, 1),       # sobre realizadas
-        "absenteismo": faltas / validos,                       # faltas ÷ (agendados − cancelados)
+        "comparecimento": comp / max(comp + faltas, 1),               # sobre realizadas
+        "absenteismo": faltas / validos,                               # faltas ÷ (agendados − cancelados)
         "ocupacao": validos / capacidade,
         "espera": f["dias_espera"].mean(),
         "agendamento": f["dias_agendamento"].mean(),
@@ -134,7 +138,7 @@ def indicadores(f: pd.DataFrame, ini, fim) -> dict:
 
 
 def kpis(ind: dict):
-    """Métricas em pares. No celular, cada par empilha automaticamente."""
+    """Indicadores em pares. No celular, cada par empilha automaticamente."""
     c = st.columns(2)
     c[0].metric("Consultas realizadas", fmt_int(ind["comp"]),
                 f"de {fmt_int(ind['total'])} agendamentos", delta_color="off")
@@ -189,10 +193,10 @@ def tabela(df: pd.DataFrame, rotulo_chave: str):
 
 
 # ----------------------------------------------------------------- modo período
-def render_periodo(f: pd.DataFrame, ini, fim, ind: dict):
-    dias = len(dias_uteis(ini, fim))
+def render_periodo(f: pd.DataFrame, ini, fim_util, ind: dict):
+    dias = len(dias_uteis(ini, fim_util))
     datas_real = realizadas(f)
-    media = media_por_dia_util(datas_real, ini, fim)
+    media = media_por_dia_util(datas_real, ini, fim_util)
 
     st.metric("Média de atendimentos por dia útil", fmt_num(media),
               f"{fmt_int(ind['comp'])} realizadas ÷ {dias} dias úteis", delta_color="off")
@@ -200,7 +204,7 @@ def render_periodo(f: pd.DataFrame, ini, fim, ind: dict):
 
     with st.container(border=True):
         st.markdown("**Média por dia do mês**")
-        serie = media_por_dia_do_mes(datas_real, ini, fim)
+        serie = media_por_dia_do_mes(datas_real, ini, fim_util)
         fig = go.Figure(go.Scatter(
             x=serie.index, y=serie.values, mode="lines", fill="tozeroy",
             line=dict(color=VERDE_MED, width=2), fillcolor="rgba(111,191,154,.30)",
@@ -283,28 +287,37 @@ def render_dia(f: pd.DataFrame, dia, ind: dict):
 
 
 # ----------------------------------------------------------------- entrada
-def render_dashboard(base: pd.DataFrame):
+def render_dashboard(base: pd.DataFrame, hoje: pd.Timestamp = HOJE_PADRAO):
     if base.empty:
         st.warning("A base padronizada está vazia.")
         return
 
+    hoje = pd.Timestamp(hoje).normalize()
     dmin = base["data_consulta"].min().date()
     dmax = base["data_consulta"].max().date()
-    modo, ini, fim, esp, med, canal = filtros(base, dmin, dmax)
 
-    texto = data_br(ini) if modo == MODO_DIA else f"{data_br(ini)} a {data_br(fim)}"
-    f = aplicar(base, ini, fim, esp, med, canal)
-    st.caption(f"{texto} · {fmt_int(len(f))} registros")
+    # bloco fixo ao rolar: filtros + resumo do período
+    with st.container(key="filtros_fixos"):
+        modo, ini, fim, esp, med, canal = filtros(base, dmin, dmax)
+        fim_util = min(fim, hoje)  # só dias já transcorridos entram nas médias
 
-    if len(dias_uteis(ini, fim)) == 0:
-        st.info("Sem expediente nesse período (fim de semana ou feriado).")
+        texto = data_br(ini) if modo == MODO_DIA else f"{data_br(ini)} a {data_br(fim)}"
+        extra = f" · médias até {data_br(fim_util)}" if modo == MODO_PERIODO and fim_util < fim else ""
+        f = aplicar(base, ini, fim, esp, med, canal)
+        st.caption(f"{texto} · {fmt_int(len(f))} registros{extra}")
+
+    if modo == MODO_DIA and ini > hoje:
+        st.info("Este dia ainda não aconteceu. Não há consultas realizadas para mostrar.")
+        return
+    if fim_util < ini or len(dias_uteis(ini, fim_util)) == 0:
+        st.info("Sem dias úteis já transcorridos nesse período (fim de semana, feriado ou data futura).")
         return
     if f.empty:
         st.info("Nenhum registro para o filtro selecionado.")
         return
 
-    ind = indicadores(f, ini, fim)
+    ind = indicadores(f, ini, fim_util)
     if modo == MODO_DIA:
         render_dia(f, ini, ind)
     else:
-        render_periodo(f, ini, fim, ind)
+        render_periodo(f, ini, fim_util, ind)

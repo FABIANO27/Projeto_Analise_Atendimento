@@ -14,8 +14,10 @@ import pandas as pd
 import streamlit as st
 
 from dashboard import render_dashboard
+from estilo import aplicar_tema, cabecalho
 
 st.set_page_config(page_title="Instituto Ubuntu · Atendimento", page_icon="🏥", layout="wide")
+aplicar_tema()
 
 # ----------------------------------------------------------------- parâmetros
 NAO_MAPEADO = "(não mapeado)"
@@ -247,8 +249,7 @@ def aba_padronizador():
 
 
 # ----------------------------------------------------------------- layout principal
-st.title("Instituto Ubuntu")
-st.caption("Painel de atendimento · agendamentos, consultas e produção")
+cabecalho("Painel de Atendimento", "agendamentos, consultas e produção")
 
 t_ini, t_dash, t_carga, t_pad, t_rel = st.tabs(
     ["🏠 Início", "📊 Dashboard", "📥 Carga", "🧩 Padronizador", "🔗 Relacionamento"])
